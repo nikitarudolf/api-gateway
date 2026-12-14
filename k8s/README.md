@@ -17,6 +17,26 @@ PostgreSQL, MongoDB, Redis and Kafka use separate persistent volumes.
 The first deployment creates the shop-secrets Secret. Keep it with the volumes
 since the databases retain their original credentials.
 
+## Infrastructure
+
+Each file in `k8s/infra` defines a single-replica StatefulSet, its services and
+its existing named PVC. Keep replicas at one. Multiple pods must never write
+to the same database directory. PostgreSQL and Redis have separate headless
+services for pod DNS. MongoDB and Kafka already use headless services.
+
+For a cluster running the previous infrastructure Deployments, run the
+following once before a normal deployment. This stops the six infrastructure
+pods, reuses their volumes and removes the old controllers after the
+StatefulSets are ready. Expect downtime. Back up important data first.
+
+```powershell
+.\k8s\deploy.ps1 -MigrateInfrastructure
+kubectl --context=minikube -n shop get sts,pods,pvc
+```
+
+Migration only updates infrastructure. If a rollout fails, inspect the pods
+before retrying. Never restart an old Deployment while its StatefulSet is active.
+
 ## Ingress
 
 Run `minikube -p minikube tunnel` in a separate terminal. On Windows, use

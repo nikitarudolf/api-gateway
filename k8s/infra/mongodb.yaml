@@ -1,0 +1,80 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-mongo
+spec:
+  type: ClusterIP
+  selector:
+    app: payment-mongo
+  ports:
+    - port: 27017
+      targetPort: 27017
+  clusterIP: None
+  publishNotReadyAddresses: true
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: payment-mongo-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: payment-mongo
+  labels:
+    tier: infra
+spec:
+  serviceName: payment-mongo
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment-mongo
+  template:
+    metadata:
+      labels:
+        app: payment-mongo
+    spec:
+      containers:
+        - name: payment-mongo
+          image: mongo:7.0
+          args: [mongod, --replSet, rs0, --bind_ip_all]
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+          startupProbe:
+            exec:
+              command:
+                - mongosh
+                - --quiet
+                - --eval
+                - |
+                  try { rs.status() } catch (e) {
+                    if (e.code !== 94) throw e
+                    rs.initiate({_id: "rs0", members: [{_id: 0, host: "payment-mongo:27017"}]})
+                  }
+                  quit(db.hello().isWritablePrimary ? 0 : 1)
+            timeoutSeconds: 8
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            exec:
+              command:
+                - mongosh
+                - --quiet
+                - --eval
+                - "quit(db.hello().isWritablePrimary ? 0 : 1)"
+            periodSeconds: 10
+            timeoutSeconds: 8
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: payment-mongo-data

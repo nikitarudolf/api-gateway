@@ -3,7 +3,7 @@ kind: Kustomization
 namespace: shop
 resources:
   - config.yaml
-  - infra.yaml
+  - infra
   - apps.yaml
   - ingress.yaml
 patches:
