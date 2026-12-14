@@ -6,3 +6,5 @@ target
 logs
 *.log
 HELP.md
+
+k8s/.env

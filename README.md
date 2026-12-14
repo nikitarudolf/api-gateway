@@ -18,7 +18,7 @@ Registration calls auth-service to create credentials and get tokens, then creat
 
 ## Minikube
 
-See [k8s/README.md](k8s/README.md) to run all five services locally.
+Follow the [Minikube setup](k8s/README.md) to build the five local images, create the Kubernetes Secret from [k8s/.env.example](k8s/.env.example) and deploy with Kustomize.
 
 ## Docker Compose
 

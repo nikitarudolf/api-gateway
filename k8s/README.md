@@ -1,72 +1,119 @@
 # Minikube
 
-Check out api-gateway, auth-service, user-service, order-service and payment-service
-in the same parent directory. Use branches with Actuator probes enabled.
-Start Docker Desktop with Linux containers. Run from api-gateway in PowerShell.
+Run the commands from `api-gateway` in PowerShell with Docker Desktop in Linux
+container mode. Install Minikube and kubectl. Check out `auth-service`,
+`user-service`, `order-service` and `payment-service` alongside this repository.
+All five services need the Actuator health endpoints.
+
+## Start the cluster
 
 ```powershell
-.\k8s\deploy.ps1
-kubectl --context=minikube -n shop get pods,svc,ingress
+minikube -p minikube start --driver=docker
+minikube -p minikube addons enable ingress
+kubectl --context=minikube -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=5m
 ```
 
-The script uses the minikube profile, enables the nginx ingress addon and builds
-the images from local sources. Run it again after changing a service.
-To inspect the manifests before deployment, run `kubectl kustomize k8s`.
+## First deployment only
 
-PostgreSQL, MongoDB, Redis and Kafka use separate persistent volumes.
-The first deployment creates the shop-secrets Secret. Keep it with the volumes
-since the databases retain their original credentials.
-
-## Infrastructure
-
-Each file in `k8s/infra` defines a single-replica StatefulSet, its services and
-its existing named PVC. Keep replicas at one. Multiple pods must never write
-to the same database directory. PostgreSQL and Redis have separate headless
-services for pod DNS. MongoDB and Kafka already use headless services.
-
-For a cluster running the previous infrastructure Deployments, run the
-following once before a normal deployment. This stops the six infrastructure
-pods, reuses their volumes and removes the old controllers after the
-StatefulSets are ready. Expect downtime. Back up important data first.
+Skip this section if `shop` already has the `shop-secrets` Secret.
+Keep the original credentials when reusing database volumes.
 
 ```powershell
-.\k8s\deploy.ps1 -MigrateInfrastructure
-kubectl --context=minikube -n shop get sts,pods,pvc
+kubectl --context=minikube create namespace shop
+Copy-Item k8s/.env.example k8s/.env
 ```
 
-Migration only updates infrastructure. If a rollout fails, inspect the pods
-before retrying. Never restart an old Deployment while its StatefulSet is active.
+Fill in all three values in `k8s/.env` without quotes. This file is separate
+from the Docker Compose `.env` in the repository root.
 
-## Ingress
+- `JWT_SECRET` is a shared Base64 signing key. Generate one with
+  `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))`
+  in PowerShell 7.2+.
+- `DB_PASSWORD` is the PostgreSQL password for the three local databases.
+- `ADMIN_PASSWORD` is the initial password for `admin@example.com`.
 
-Run `minikube -p minikube tunnel` in a separate terminal. On Windows, use
-the Host header to test the gateway without editing the hosts file.
+Choose distinct random passwords. Keep the filled file out of Git.
+Create the Secret before starting the databases.
 
 ```powershell
-curl.exe -i -H "Host: shop.test" http://127.0.0.1/api/v1/users
+kubectl --context=minikube -n shop create secret generic shop-secrets --from-env-file=k8s/.env
 ```
 
-The gateway returns 401 without a token. If port 80 is busy, forward the
-ingress controller and repeat the request on port 18080.
+## Build and load images
+
+```powershell
+docker build -t api-gateway:minikube .
+docker build -t auth-service:minikube ../auth-service
+docker build -t user-service:minikube ../user-service
+docker build -t order-service:minikube ../order-service
+docker build -t payment-service:minikube ../payment-service
+
+minikube -p minikube image load --daemon --overwrite api-gateway:minikube
+minikube -p minikube image load --daemon --overwrite auth-service:minikube
+minikube -p minikube image load --daemon --overwrite user-service:minikube
+minikube -p minikube image load --daemon --overwrite order-service:minikube
+minikube -p minikube image load --daemon --overwrite payment-service:minikube
+```
+
+The deployments use `imagePullPolicy: Never`. Load each image into Minikube
+before deploying it.
+
+## Deploy
+
+Use the root Kustomization to include the probes from `probes.yaml`.
+Each StatefulSet mounts one named PVC. Keep one replica per database, Redis
+and Kafka. If upgrading from infrastructure Deployments, stop the old pods
+before attaching their volumes to StatefulSets.
+
+```powershell
+kubectl --context=minikube apply -k k8s/infra
+kubectl --context=minikube -n shop rollout status statefulset -l tier=infra --timeout=6m
+kubectl --context=minikube apply -k k8s
+kubectl --context=minikube -n shop rollout status deployment -l tier=api --timeout=8m
+kubectl --context=minikube -n shop get pods,sts,svc,ingress,pvc
+```
+
+Expect five application pods and six infrastructure pods, each showing
+`1/1 Running`. For startup errors, check `kubectl --context=minikube -n shop get events --sort-by=.lastTimestamp`.
+
+## Check ingress and probes
+
+Forward the ingress controller in a separate terminal.
 
 ```powershell
 kubectl --context=minikube -n ingress-nginx port-forward svc/ingress-nginx-controller 18080:80
 ```
 
-## Health checks
+```powershell
+curl.exe -i -H "Host: shop.test" http://127.0.0.1:18080/api/v1/users
+```
 
-Kustomize applies probes.yaml to all five application deployments.
-Only /api is exposed through ingress. To check a pod directly, run
+Expect HTTP 401 without a token. Only `/api` is routed to the gateway.
+For a direct health check, forward the payment service in another terminal.
 
 ```powershell
 kubectl --context=minikube -n shop port-forward svc/payment-service 18084:8084
 ```
 
-In another terminal, both requests should return HTTP 200 with status UP.
+Both requests should return HTTP 200 with status `UP`.
 
 ```powershell
-curl.exe http://127.0.0.1:18084/actuator/health/liveness
-curl.exe http://127.0.0.1:18084/actuator/health/readiness
+curl.exe -i http://127.0.0.1:18084/actuator/health/liveness
+curl.exe -i http://127.0.0.1:18084/actuator/health/readiness
 ```
 
-Stop the cluster with `minikube -p minikube stop`.
+## Update a service
+
+After changing code, repeat the build and load commands for that service.
+The tag stays the same, so restart its deployment to pick up the new image.
+
+```powershell
+kubectl --context=minikube -n shop rollout restart deployment/payment-service
+kubectl --context=minikube -n shop rollout status deployment/payment-service --timeout=6m
+```
+
+For manifest changes, repeat the deployment steps. Restart affected
+applications after changing environment variables in `config.yaml`.
+
+Use `minikube -p minikube stop` to stop the cluster and
+`minikube -p minikube start` to resume it with its existing data.
