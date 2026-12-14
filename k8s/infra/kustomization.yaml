@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: shop
+resources:
+  - auth-db.yaml
+  - user-db.yaml
+  - order-db.yaml
+  - redis.yaml
+  - mongodb.yaml
+  - kafka.yaml

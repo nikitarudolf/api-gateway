@@ -21,8 +21,18 @@ spring:
               uri: ${services.user-url}
               predicates:
                 - Path=/api/v1/users/**,/api/v1/cards/**
+            - id: order-service
+              uri: ${services.order-url}
+              predicates:
+                - Path=/api/v1/orders/**
+            - id: payment-service
+              uri: ${services.payment-url}
+              predicates:
+                - Path=/api/v1/payments/**
 services:
   auth-url: ${AUTH_SERVICE_URL:http://localhost:8081}
   user-url: ${USER_SERVICE_URL:http://localhost:8080}
+  order-url: ${ORDER_SERVICE_URL:http://localhost:8083}
+  payment-url: ${PAYMENT_SERVICE_URL:http://localhost:8084}
 jwt:
   secret: ${JWT_SECRET}
