@@ -12,16 +12,6 @@ spec:
   clusterIP: None
   publishNotReadyAddresses: true
 ---
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: payment-mongo-data
-spec:
-  accessModes: [ReadWriteOnce]
-  resources:
-    requests:
-      storage: 1Gi
----
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -52,12 +42,7 @@ spec:
                 - mongosh
                 - --quiet
                 - --eval
-                - |
-                  try { rs.status() } catch (e) {
-                    if (e.code !== 94) throw e
-                    rs.initiate({_id: "rs0", members: [{_id: 0, host: "payment-mongo:27017"}]})
-                  }
-                  quit(db.hello().isWritablePrimary ? 0 : 1)
+                - "quit(db.hello().isWritablePrimary ? 0 : 1)"
             timeoutSeconds: 8
             periodSeconds: 10
             failureThreshold: 30
@@ -74,7 +59,11 @@ spec:
                 - "quit(db.hello().isWritablePrimary ? 0 : 1)"
             periodSeconds: 10
             timeoutSeconds: 8
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: payment-mongo-data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi

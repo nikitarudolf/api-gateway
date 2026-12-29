@@ -4,7 +4,6 @@ metadata:
   name: app-config
 data:
   SPRING_PROFILES_ACTIVE: docker
-  MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=55 -XX:ActiveProcessorCount=2"
   AUTH_SERVICE_URL: http://auth-service:8081
   USER_SERVICE_URL: http://user-service:8080

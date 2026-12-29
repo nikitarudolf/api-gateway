@@ -16,16 +16,6 @@ spec:
   clusterIP: None
   publishNotReadyAddresses: true
 ---
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: kafka-data
-spec:
-  accessModes: [ReadWriteOnce]
-  resources:
-    requests:
-      storage: 1Gi
----
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -78,7 +68,11 @@ spec:
             tcpSocket: {port: 9092}
             periodSeconds: 10
             timeoutSeconds: 8
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: kafka-data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi

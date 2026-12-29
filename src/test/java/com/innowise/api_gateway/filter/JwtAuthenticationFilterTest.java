@@ -5,6 +5,8 @@ import com.innowise.api_gateway.security.JwtService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
@@ -53,9 +55,22 @@ class JwtAuthenticationFilterTest {
         verifyNoInteractions(jwtService);
     }
 
-    @Test
-    void filter_shouldReturn401WithProblemDetail_whenAuthorizationHeaderIsMissing() {
-        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(USERS_PATH));
+    @ParameterizedTest
+    @ValueSource(strings = {"/actuator/health/liveness", "/actuator/health/readiness"})
+    void filter_shouldAllowHealthProbesWithoutToken(String path) {
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
+        when(chain.filter(exchange)).thenReturn(Mono.empty());
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete();
+
+        verify(chain).filter(exchange);
+        verifyNoInteractions(jwtService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {USERS_PATH, "/actuator/health", "/actuator/info", "/actuator/health/liveness/extra"})
+    void filter_shouldReturn401WithProblemDetail_whenAuthorizationHeaderIsMissing(String path) {
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
 
         StepVerifier.create(filter.filter(exchange, chain)).verifyComplete();
 

@@ -43,6 +43,8 @@ class GatewayIntegrationTest {
 
     private static MockWebServer authServer;
     private static MockWebServer userServer;
+    private static MockWebServer orderServer;
+    private static MockWebServer paymentServer;
 
     @Autowired
     private WebTestClient webTestClient;
@@ -59,18 +61,26 @@ class GatewayIntegrationTest {
         authServer.start();
         userServer = new MockWebServer();
         userServer.start();
+        orderServer = new MockWebServer();
+        orderServer.start();
+        paymentServer = new MockWebServer();
+        paymentServer.start();
     }
 
     @AfterAll
     static void stopServers() throws IOException {
         authServer.shutdown();
         userServer.shutdown();
+        orderServer.shutdown();
+        paymentServer.shutdown();
     }
 
     @DynamicPropertySource
     static void serviceUrls(DynamicPropertyRegistry registry) {
         registry.add("services.auth-url", () -> "http://localhost:" + authServer.getPort());
         registry.add("services.user-url", () -> "http://localhost:" + userServer.getPort());
+        registry.add("services.order-url", () -> "http://localhost:" + orderServer.getPort());
+        registry.add("services.payment-url", () -> "http://localhost:" + paymentServer.getPort());
     }
 
     @Test
@@ -240,6 +250,31 @@ class GatewayIntegrationTest {
                 .bodyValue("{\"token\":\"x\"}")
                 .exchange()
                 .expectStatus().isNotFound();
+    }
+
+    @Test
+    void orders_shouldForwardToOrderService() throws Exception {
+        assertForwarded("/api/v1/orders/42", orderServer);
+    }
+
+    @Test
+    void payments_shouldForwardToPaymentService() throws Exception {
+        assertForwarded("/api/v1/payments/42", paymentServer);
+    }
+
+    private void assertForwarded(String path, MockWebServer server) throws Exception {
+        String authorization = "Bearer " + validAccessToken();
+        server.enqueue(jsonResponse(200, "{\"id\":42}"));
+
+        webTestClient.get().uri(path)
+                .header(HttpHeaders.AUTHORIZATION, authorization)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody().jsonPath("$.id").isEqualTo(42);
+
+        RecordedRequest request = takeRequest(server);
+        assertThat(request.getPath()).isEqualTo(path);
+        assertThat(request.getHeader(HttpHeaders.AUTHORIZATION)).isEqualTo(authorization);
     }
 
     private void assertRollback() throws InterruptedException {

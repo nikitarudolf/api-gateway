@@ -22,16 +22,6 @@ spec:
     - port: 5432
       targetPort: 5432
 ---
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: auth-db-data
-spec:
-  accessModes: [ReadWriteOnce]
-  resources:
-    requests:
-      storage: 1Gi
----
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -77,7 +67,11 @@ spec:
               command: [pg_isready, -h, "127.0.0.1", -U, shop, -d, auth]
             periodSeconds: 10
             timeoutSeconds: 8
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: auth-db-data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi

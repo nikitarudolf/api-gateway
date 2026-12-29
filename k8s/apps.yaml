@@ -67,6 +67,10 @@ spec:
       labels:
         app: auth-service
     spec:
+      initContainers:
+        - name: wait-for-db
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z -w 2 auth-db 5432; do sleep 2; done"]
       containers:
         - name: app
           image: auth-service:minikube
@@ -117,6 +121,13 @@ spec:
       labels:
         app: user-service
     spec:
+      initContainers:
+        - name: wait-for-db
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z -w 2 user-db 5432; do sleep 2; done"]
+        - name: wait-for-redis
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z -w 2 redis 6379; do sleep 2; done"]
       containers:
         - name: app
           image: user-service:minikube
@@ -164,6 +175,10 @@ spec:
       labels:
         app: order-service
     spec:
+      initContainers:
+        - name: wait-for-db
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z -w 2 order-db 5432; do sleep 2; done"]
       containers:
         - name: app
           image: order-service:minikube
@@ -211,6 +226,20 @@ spec:
       labels:
         app: payment-service
     spec:
+      initContainers:
+        - name: wait-for-mongo
+          image: mongo:7.0
+          command:
+            - sh
+            - -c
+            - |
+              until mongosh 'mongodb://payment-mongo:27017/?directConnection=true' --quiet \
+                --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'; do
+                sleep 2
+              done
+        - name: wait-for-kafka
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z -w 2 kafka 9092; do sleep 2; done"]
       containers:
         - name: app
           image: payment-service:minikube

@@ -15,12 +15,11 @@ kubectl --context=minikube -n ingress-nginx rollout status deployment/ingress-ng
 
 ## First deployment only
 
-Skip this section if `shop` already has the `shop-secrets` Secret.
-Keep the original credentials when reusing database volumes.
+Kustomize reads `k8s/.env` on every apply. If the file already exists,
+keep it and reuse the original credentials for existing database volumes.
 
 ```powershell
-kubectl --context=minikube create namespace shop
-Copy-Item k8s/.env.example k8s/.env
+if (!(Test-Path k8s/.env)) { Copy-Item k8s/.env.example k8s/.env }
 ```
 
 Fill in all three values in `k8s/.env` without quotes. This file is separate
@@ -33,11 +32,9 @@ from the Docker Compose `.env` in the repository root.
 - `ADMIN_PASSWORD` is the initial password for `admin@example.com`.
 
 Choose distinct random passwords. Keep the filled file out of Git.
-Create the Secret before starting the databases.
-
-```powershell
-kubectl --context=minikube -n shop create secret generic shop-secrets --from-env-file=k8s/.env
-```
+The root Kustomization creates the `shop` namespace and generates a
+`shop-secrets` Secret with a content hash. Changing `DB_PASSWORD` in the
+file does not change the password stored in an existing PostgreSQL database.
 
 ## Build and load images
 
@@ -60,18 +57,31 @@ before deploying it.
 
 ## Deploy
 
-Use the root Kustomization to include the probes from `probes.yaml`.
-Each StatefulSet mounts one named PVC. Keep one replica per database, Redis
-and Kafka. If upgrading from infrastructure Deployments, stop the old pods
-before attaching their volumes to StatefulSets.
+For a fresh cluster, apply the root Kustomization once. The service init
+containers wait for PostgreSQL, Redis and Kafka ports where needed.
+Payment also waits for a writable MongoDB primary. The `payment-mongo-init`
+Job initializes the replica set and can reach MongoDB before it is ready
+because the headless Service publishes unready addresses.
+
+**Upgrading from standalone PVCs:** back up your data first. Existing
+StatefulSets cannot be patched to add `volumeClaimTemplates`. Stop the
+applications and recreate the StatefulSets during a maintenance window.
+The new claims (for example, `data-auth-db-0`) do not reuse the old volumes.
+Restore the backups before resuming application traffic. Keep one replica
+per infrastructure component.
 
 ```powershell
-kubectl --context=minikube apply -k k8s/infra
-kubectl --context=minikube -n shop rollout status statefulset -l tier=infra --timeout=6m
 kubectl --context=minikube apply -k k8s
+kubectl --context=minikube -n shop wait --for=condition=complete job/payment-mongo-init --timeout=6m
+kubectl --context=minikube -n shop rollout status statefulset -l tier=infra --timeout=6m
 kubectl --context=minikube -n shop rollout status deployment -l tier=api --timeout=8m
 kubectl --context=minikube -n shop get pods,sts,svc,ingress,pvc
 ```
+
+The MongoDB init pod should show `Completed`. If the Job fails, check
+`kubectl --context=minikube -n shop logs job/payment-mongo-init`, fix the
+cause and recreate the Job. Recreate it also if you replace the MongoDB
+volume with an empty one.
 
 Expect five application pods and six infrastructure pods, each showing
 `1/1 Running`. For startup errors, check `kubectl --context=minikube -n shop get events --sort-by=.lastTimestamp`.
@@ -114,6 +124,10 @@ kubectl --context=minikube -n shop rollout status deployment/payment-service --t
 
 For manifest changes, repeat the deployment steps. Restart affected
 applications after changing environment variables in `config.yaml`.
+
+StatefulSet claims survive deletion of the StatefulSet by default.
+**Do not run `kubectl delete -k k8s` to stop the stack.** It deletes the
+`shop` namespace, including its PVCs and potentially all stored data.
 
 Use `minikube -p minikube stop` to stop the cluster and
 `minikube -p minikube start` to resume it with its existing data.

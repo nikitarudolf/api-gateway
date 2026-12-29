@@ -7,4 +7,5 @@ resources:
   - order-db.yaml
   - redis.yaml
   - mongodb.yaml
+  - mongodb-init.yaml
   - kafka.yaml
