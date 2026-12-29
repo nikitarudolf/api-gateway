@@ -71,12 +71,78 @@ services:
       redis:
         condition: service_healthy
 
+  order-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${ORDER_DB_NAME:-orders}
+      POSTGRES_USER: ${ORDER_DB_USERNAME:-orders}
+      POSTGRES_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in the Gateway environment}
+    volumes:
+      - order-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  payment-mongo:
+    extends:
+      file: ../payment-service/docker-compose.yml
+      service: payment-mongo
+
+  kafka:
+    extends:
+      file: ../payment-service/docker-compose.yml
+      service: kafka
+
+  order-service:
+    build: ../order-service
+    image: order-service:latest
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_HOST: order-db
+      DB_PORT: 5432
+      DB_NAME: ${ORDER_DB_NAME:-orders}
+      DB_USERNAME: ${ORDER_DB_USERNAME:-orders}
+      DB_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in the Gateway environment}
+      USER_SERVICE_URL: http://user-service:8080
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      CREATE_PAYMENT_TOPIC: ${CREATE_PAYMENT_TOPIC:-create-payment}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      order-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      user-service:
+        condition: service_started
+
+  payment-service:
+    build: ../payment-service
+    image: payment-service:latest
+    environment:
+      MONGODB_URI: mongodb://payment-mongo:27017/payment_service?replicaSet=rs0
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      CREATE_PAYMENT_TOPIC: ${CREATE_PAYMENT_TOPIC:-create-payment}
+      JWT_SECRET: ${JWT_SECRET}
+      ORDER_SERVICE_URL: http://order-service:8083
+      RANDOM_NUMBER_URL: ${RANDOM_NUMBER_URL:-https://www.random.org}
+    depends_on:
+      payment-mongo:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      order-service:
+        condition: service_started
+
   api-gateway:
     build: .
     image: api-gateway:latest
     environment:
       AUTH_SERVICE_URL: http://auth-service:8081
       USER_SERVICE_URL: http://user-service:8080
+      ORDER_SERVICE_URL: http://order-service:8083
+      PAYMENT_SERVICE_URL: http://payment-service:8084
       JWT_SECRET: ${JWT_SECRET}
     ports:
       - "8082:8082"
@@ -85,7 +151,14 @@ services:
         condition: service_started
       user-service:
         condition: service_started
+      order-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
 
 volumes:
   auth-db-data:
   user-db-data:
+  order-db-data:
+  payment-mongo-data:
+  payment-kafka-data:

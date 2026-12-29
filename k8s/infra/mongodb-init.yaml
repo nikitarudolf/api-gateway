@@ -1,0 +1,25 @@
+# Payment transactions require a replica set, even with one MongoDB node.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: payment-mongo-init
+spec:
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: initiate
+          image: mongo:7.0
+          command:
+            - mongosh
+            - mongodb://payment-mongo:27017/?directConnection=true
+            - --quiet
+            - --eval
+            - |
+              try {
+                rs.status()
+              } catch (e) {
+                if (e.code !== 94) throw e
+                rs.initiate({_id: "rs0", members: [{_id: 0, host: "payment-mongo:27017"}]})
+              }
